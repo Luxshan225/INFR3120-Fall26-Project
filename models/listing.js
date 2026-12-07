@@ -7,7 +7,12 @@ const listingSchema = new mongoose.Schema(
     name: { type: String, required: true, trim: true, maxlength: 80 },
     category: { type: String, required: true, enum: categories },
     pickup: { type: String, required: true, trim: true, maxlength: 80 },
-    description: { type: String, required: true, trim: true, maxlength: 300 }
+    description: { type: String, required: true, trim: true, maxlength: 300 },
+    owner: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      immutable: true
+    }
   },
   { timestamps: true }
 );

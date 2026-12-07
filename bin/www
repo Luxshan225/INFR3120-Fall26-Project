@@ -3,36 +3,35 @@
 require('dotenv').config({ quiet: true });
 
 const mongoose = require('mongoose');
-const app = require('../app');
-
-const port = Number(process.env.PORT || 3000);
+const { MongoStore } = require('connect-mongo');
+const createApp = require('../app');
+const User = require('../models/user');
 
 async function start() {
-  if (!process.env.MONGODB_URI) {
-    console.error('Set MONGODB_URI before starting the application.');
-    process.exitCode = 1;
-    return;
+  const { MONGODB_URI, SESSION_SECRET } = process.env;
+
+  if (!MONGODB_URI || !SESSION_SECRET) {
+    throw new Error('Set MONGODB_URI and SESSION_SECRET.');
   }
 
-  try {
-    await mongoose.connect(process.env.MONGODB_URI, {
-      serverSelectionTimeoutMS: 10000
-    });
-  } catch (error) {
-    console.error(`MongoDB connection failed (${error.name}). Check the URI, database user, and Atlas IP access list.`);
-    process.exitCode = 1;
-    return;
-  }
+  await mongoose.connect(MONGODB_URI, { serverSelectionTimeoutMS: 10000 });
+  await User.init();
 
-  const server = app.listen(port, '0.0.0.0', () => {
-    console.log(`Campus Gear Board is listening on port ${port}.`);
+  const store = MongoStore.create({
+    client: mongoose.connection.getClient(),
+    dbName: mongoose.connection.name
   });
 
-  server.on('error', async (error) => {
-    console.error(`Server startup failed (${error.code || error.name}).`);
-    process.exitCode = 1;
-    await mongoose.disconnect();
+  const port = Number(process.env.PORT || 3000);
+  createApp(store).listen(port, '0.0.0.0', () => {
+    console.log(`Campus Gear Board API is listening on port ${port}.`);
   });
 }
 
-start();
+start().catch(error => {
+  console.error('Startup failed:', error.name);
+  if (!process.env.MONGODB_URI || !process.env.SESSION_SECRET) {
+    console.error('Check MONGODB_URI and SESSION_SECRET.');
+  }
+  process.exit(1);
+});

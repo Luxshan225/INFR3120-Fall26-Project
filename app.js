@@ -1,41 +1,58 @@
-var createError = require('http-errors');
-var express = require('express');
-var path = require('path');
-var cookieParser = require('cookie-parser');
-var logger = require('morgan');
+const express = require('express');
+const session = require('express-session');
+const helmet = require('helmet');
+const api = require('./routes/api');
 
-var indexRouter = require('./routes/index');
-var usersRouter = require('./routes/users');
+module.exports = function createApp(store) {
+  const app = express();
+  const production = process.env.NODE_ENV === 'production';
 
-var app = express();
+  if (production) app.set('trust proxy', 1);
 
-// view engine setup
-app.set('views', path.join(__dirname, 'views'));
-app.set('view engine', 'ejs');
+  app.use(helmet());
+  app.use(express.json({ limit: '16kb' }));
 
-app.use(logger('dev'));
-app.use(express.json());
-app.use(express.urlencoded({ extended: false }));
-app.use(cookieParser());
-app.use(express.static(path.join(__dirname, 'public')));
+  app.use('/api', (req, res, next) => {
+    res.set('Cache-Control', 'no-store');
+    next();
+  });
 
-app.use('/', indexRouter);
-app.use('/users', usersRouter);
+  app.use('/api', session({
+    name: 'campus_gear_session',
+    secret: process.env.SESSION_SECRET,
+    store,
+    resave: false,
+    saveUninitialized: false,
+    cookie: {
+      httpOnly: true,
+      secure: production,
+      sameSite: 'lax',
+      maxAge: 8 * 60 * 60 * 1000
+    }
+  }));
 
-// catch 404 and forward to error handler
-app.use(function(req, res, next) {
-  next(createError(404));
-});
+  app.use('/api', api);
 
-// error handler
-app.use(function(err, req, res, next) {
-  // set locals, only providing error in development
-  res.locals.message = err.message;
-  res.locals.error = req.app.get('env') === 'development' ? err : {};
+  app.use((req, res) => {
+    res.status(404).json({ message: 'Page not found.' });
+  });
 
-  // render the error page
-  res.status(err.status || 500);
-  res.render('error');
-});
+  app.use((error, req, res, next) => {
+    if (res.headersSent) return next(error);
 
-module.exports = app;
+    if (error.name === 'ValidationError') {
+      return res.status(400).json({
+        message: Object.values(error.errors).map(issue => issue.message).join(' ')
+      });
+    }
+
+    if (error.status === 400 || error.status === 413) {
+      return res.status(error.status).json({ message: 'Invalid request body.' });
+    }
+
+    console.error('Request failed:', error.name);
+    res.status(500).json({ message: 'Something went wrong. Please try again.' });
+  });
+
+  return app;
+};
